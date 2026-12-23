@@ -1,0 +1,5 @@
+python-bale-bot==2.5.0
+requests
+edge-tts==7.4.2
+cryptography
+beautifulsoup4
