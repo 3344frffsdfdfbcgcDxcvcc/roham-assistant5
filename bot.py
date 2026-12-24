@@ -10,13 +10,23 @@ import uuid
 import memory
 from datetime import datetime
 
-with open("keys.txt", "r") as f:
-    lines = f.read().splitlines()
+if all(os.getenv(k) for k in (
+    "BALE_TOKEN", "GROQ_API_KEY",
+    "TAVILY_API_KEY", "GEMINI_API_KEY"
+)):
+    BALE_TOKEN = os.environ["BALE_TOKEN"]
+    GROQ_API_KEY = os.environ["GROQ_API_KEY"]
+    TAVILY_API_KEY = os.environ["TAVILY_API_KEY"]
+    GEMINI_API_KEY = os.environ["GEMINI_API_KEY"]
+else:
+    key_file = os.path.expanduser("~/keys.txt")
+    with open(key_file, "r") as f:
+        lines = f.read().splitlines()
 
-BALE_TOKEN = lines[0].strip()
-GROQ_API_KEY = lines[1].strip()
-GEMINI_API_KEY = lines[3].strip()
-TAVILY_API_KEY = lines[2].strip()
+    BALE_TOKEN = lines[0].strip()
+    GROQ_API_KEY = lines[1].strip()
+    TAVILY_API_KEY = lines[2].strip()
+    GEMINI_API_KEY = lines[3].strip()
 
 MODEL = "openai/gpt-oss-20b"
 
@@ -422,10 +432,7 @@ async def on_callback(query):
 
         await bot.send_audio(
             query.message.chat.id,
-            bale.InputFile(
-                path,
-                file_name="Roham-Assistant.mp3"
-            ),
+            bale.InputFile(open(path, "rb").read(), file_name="Roham-Assistant.mp3"),
             caption="پاسخ صوتی با صدای مردانه"
         )
 

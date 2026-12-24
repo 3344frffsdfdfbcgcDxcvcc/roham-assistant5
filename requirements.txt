@@ -3,3 +3,5 @@ requests
 edge-tts==7.4.2
 cryptography
 beautifulsoup4
+fastapi
+uvicorn

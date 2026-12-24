@@ -6,3 +6,4 @@ secret.key
 __pycache__/
 *.pyc
 .env
+bot_backup_before_webhook.py

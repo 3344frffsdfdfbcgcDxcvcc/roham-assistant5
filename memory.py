@@ -1,9 +1,10 @@
+import os
 import aiosqlite
 from cryptography.fernet import Fernet
 from datetime import datetime
 
-DB_NAME = "roham_memory.db"
-KEY_FILE = "secret.key"
+DB_NAME = os.getenv("ROHAM_DB_PATH", os.path.expanduser("~/roham_memory.db"))
+KEY_FILE = os.getenv("ROHAM_KEY_FILE", os.path.expanduser("~/secret.key"))
 
 
 def encrypt(text):
