@@ -1,74 +1,110 @@
 import os
-import aiosqlite
+import asyncio
+import requests
+from datetime import datetime, timedelta, timezone
 from cryptography.fernet import Fernet
-from datetime import datetime, timedelta
 
-DB_NAME = os.getenv("ROHAM_DB_PATH", os.path.expanduser("~/roham_memory.db"))
-KEY_FILE = os.getenv("ROHAM_KEY_FILE", os.path.expanduser("~/secret.key"))
+SUPABASE_URL = os.getenv("SUPABASE_URL", "").rstrip("/")
+SUPABASE_KEY = os.getenv("SUPABASE_KEY", "")
 MEMORY_HOURS = int(os.getenv("ROHAM_MEMORY_HOURS", "168"))
 
 def encrypt(text):
-    with open(KEY_FILE, "rb") as f:
-        key = f.read()
-    return Fernet(key).encrypt(text.encode()).decode()
+    key = os.getenv("ROHAM_FERNET_KEY")
+    if not key:
+        with open(os.path.expanduser("~/secret.key"), "rb") as f:
+            key = f.read().decode().strip()
+    return Fernet(key.encode()).encrypt(text.encode()).decode()
 
 def decrypt(text):
-    with open(KEY_FILE, "rb") as f:
-        key = f.read()
-    return Fernet(key).decrypt(text.encode()).decode()
+    key = os.getenv("ROHAM_FERNET_KEY")
+    if not key:
+        with open(os.path.expanduser("~/secret.key"), "rb") as f:
+            key = f.read().decode().strip()
+    return Fernet(key.encode()).decrypt(text.encode()).decode()
 
-async def cleanup(db):
-    cutoff = (datetime.now() - timedelta(hours=MEMORY_HOURS)).isoformat()
-    await db.execute(
-        "DELETE FROM messages WHERE created_at < ?",
-        (cutoff,)
+def headers():
+    if not SUPABASE_URL or not SUPABASE_KEY:
+        raise RuntimeError("Supabase environment variables are missing")
+    return {
+        "apikey": SUPABASE_KEY,
+        "Authorization": "Bearer " + SUPABASE_KEY,
+        "Content-Type": "application/json"
+    }
+
+def cleanup_sync():
+    cutoff = (
+        datetime.now(timezone.utc) -
+        timedelta(hours=MEMORY_HOURS)
+    ).isoformat()
+
+    response = requests.delete(
+        SUPABASE_URL + "/rest/v1/messages",
+        headers=headers(),
+        params={"created_at": "lt." + cutoff},
+        timeout=30
     )
+    response.raise_for_status()
 
 async def init_db():
-    async with aiosqlite.connect(DB_NAME) as db:
-        await db.execute("""
-            CREATE TABLE IF NOT EXISTS messages (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                user_id TEXT NOT NULL,
-                role TEXT NOT NULL,
-                content TEXT NOT NULL,
-                created_at TEXT NOT NULL
-            )
-        """)
-        await cleanup(db)
-        await db.commit()
+    await asyncio.to_thread(cleanup_sync)
 
 async def save_message(user_id, role, content):
     encrypted = encrypt(content)
-    async with aiosqlite.connect(DB_NAME) as db:
-        await cleanup(db)
-        await db.execute("""
-            INSERT INTO messages (user_id, role, content, created_at)
-            VALUES (?, ?, ?, ?)
-        """, (str(user_id), role, encrypted, datetime.now().isoformat()))
-        await db.commit()
+
+    def save():
+        response = requests.post(
+            SUPABASE_URL + "/rest/v1/messages",
+            headers={**headers(), "Prefer": "return=minimal"},
+            json={
+                "user_id": str(user_id),
+                "role": role,
+                "content": encrypted
+            },
+            timeout=30
+        )
+        response.raise_for_status()
+        cleanup_sync()
+
+    await asyncio.to_thread(save)
 
 async def get_history(user_id, limit=12):
-    async with aiosqlite.connect(DB_NAME) as db:
-        await cleanup(db)
-        await db.commit()
-        cursor = await db.execute("""
-            SELECT role, content FROM messages
-            WHERE user_id = ?
-            ORDER BY id DESC LIMIT ?
-        """, (str(user_id), limit))
-        rows = await cursor.fetchall()
-        rows.reverse()
+    def fetch():
+        cutoff = (
+            datetime.now(timezone.utc) -
+            timedelta(hours=MEMORY_HOURS)
+        ).isoformat()
+
+        response = requests.get(
+            SUPABASE_URL + "/rest/v1/messages",
+            headers=headers(),
+            params={
+                "select": "role,content",
+                "user_id": "eq." + str(user_id),
+                "created_at": "gte." + cutoff,
+                "order": "id.desc",
+                "limit": str(limit)
+            },
+            timeout=30
+        )
+        response.raise_for_status()
+        return response.json()
+
+    rows = await asyncio.to_thread(fetch)
+    rows.reverse()
 
     return [
-        {"role": role, "content": decrypt(content)}
-        for role, content in rows
+        {"role": row["role"], "content": decrypt(row["content"])}
+        for row in rows
     ]
 
 async def clear_history(user_id):
-    async with aiosqlite.connect(DB_NAME) as db:
-        await db.execute(
-            "DELETE FROM messages WHERE user_id = ?",
-            (str(user_id),)
+    def clear():
+        response = requests.delete(
+            SUPABASE_URL + "/rest/v1/messages",
+            headers=headers(),
+            params={"user_id": "eq." + str(user_id)},
+            timeout=30
         )
-        await db.commit()
+        response.raise_for_status()
+
+    await asyncio.to_thread(clear)
