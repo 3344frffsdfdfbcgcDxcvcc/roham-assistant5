@@ -84,7 +84,11 @@ def search_web(query):
 
 
 def ask_ai(history, web_context):
-    today = datetime.now().astimezone().strftime("%Y-%m-%d %H:%M")
+    import jdatetime
+    from zoneinfo import ZoneInfo
+    now = datetime.now(ZoneInfo("Asia/Tehran"))
+    jalali = jdatetime.datetime.fromgregorian(datetime=now)
+    today = jalali.strftime("%Y/%m/%d %H:%M") + " به وقت تهران"
 
     system_prompt = f"""
 تو Roham Assistant هستی.
