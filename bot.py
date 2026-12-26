@@ -83,6 +83,96 @@ def search_web(query):
     return "\n\n".join(output)
 
 
+
+
+IMAGE_INSTRUCTION = """
+تصمیم بگیر آیا برای فهم بهتر پاسخ، یک تصویر واقعی و مرتبط لازم است یا نه.
+تصویر فقط وقتی لازم است که ارزش آموزشی یا توضیحی مشخصی داشته باشد؛
+مثلاً قطعات موتور، اندام‌های بدن، نمودار علمی، مکان تاریخی یا تکنیک ورزشی.
+برای سلام، سؤال‌های ساده و اطلاعات عمومی کوتاه، خبرهای معمولی،
+سؤال‌های انتزاعی و سؤال‌هایی مثل «رنگ آبی کجا دیده می‌شود؟» عکس نخواه.
+اگر کاربر خودش تصویر فرستاده، تصویر دیگری درخواست نکن.
+در پایان خروجی دقیقاً یکی از این دو خط را اضافه کن:
+<IMAGE_QUERY>عبارت دقیق جست‌وجوی تصویر به انگلیسی</IMAGE_QUERY>
+یا
+<IMAGE_QUERY>NONE</IMAGE_QUERY>
+این خط را در پاسخ قابل مشاهده کاربر قرار نده.
+"""
+
+def split_image_request(answer):
+    import re
+    match = re.search(
+        r"<IMAGE_QUERY>\s*(.*?)\s*</IMAGE_QUERY>",
+        answer,
+        re.IGNORECASE | re.DOTALL
+    )
+    if not match:
+        return answer.strip(), None
+    query = match.group(1).strip()
+    clean_answer = (answer[:match.start()] + answer[match.end():]).strip()
+    if not query or query.upper() == "NONE":
+        return clean_answer, None
+    return clean_answer, query
+
+
+
+def search_image(query):
+    import re
+    import time
+
+    response = requests.get(
+        "https://api.openverse.org/v1/images/",
+        params={
+            "q": query,
+            "page_size": 10,
+            "license": "cc0,pdm"
+        },
+        headers={"User-Agent": "RohamAssistant/1.0"},
+        timeout=20
+    )
+    response.raise_for_status()
+
+    words = set(re.findall(r"[a-z0-9]+", query.lower()))
+    stopwords = {
+        "the", "a", "an", "of", "for", "and", "with",
+        "photo", "image", "picture", "illustration"
+    }
+    words -= stopwords
+
+    ranked = []
+
+    for item in response.json().get("results", []):
+        title = str(item.get("title") or "").lower()
+        tags = item.get("tags") or []
+        tag_names = " ".join(
+            str(tag.get("name", "")) for tag in tags
+            if isinstance(tag, dict)
+        ).lower()
+
+        metadata = title + " " + tag_names
+        metadata_words = set(re.findall(r"[a-z0-9]+", metadata))
+        score = len(words & metadata_words)
+
+        url = item.get("url", "")
+        license_code = str(item.get("license", "")).lower()
+
+        if (
+            words
+            and score >= max(1, (len(words) + 1) // 2)
+            and isinstance(url, str)
+            and url.startswith("https://")
+            and license_code in ("cc0", "pdm")
+        ):
+            ranked.append((score, url, title))
+
+    ranked.sort(key=lambda x: x[0], reverse=True)
+
+    if not ranked:
+        return None
+
+    print("IMAGE MATCH:", ranked[0][2], flush=True)
+    return ranked[0][1]
+
 def ask_ai(history, web_context):
     import jdatetime
     from zoneinfo import ZoneInfo
@@ -152,6 +242,8 @@ def ask_ai(history, web_context):
 - هرگز تاریخ، نتیجه یا ساعت مسابقه را از خودت نساز.
 - اطلاعات قدیمی را به عنوان خبر امروز معرفی نکن.
 """
+
+    system_prompt += "\n\n" + IMAGE_INSTRUCTION
 
     messages = [
         {
@@ -252,6 +344,8 @@ def ask_gemini(history, image_bytes=None, web_context=""):
 - هرگز تاریخ، نتیجه یا ساعت مسابقه را از خودت نساز.
 - اطلاعات قدیمی را به عنوان خبر امروز معرفی نکن.
 """
+
+    system_prompt += "\n\n" + IMAGE_INSTRUCTION
 
     if web_context:
         system_prompt += (
@@ -424,6 +518,18 @@ async def on_message(message):
             answer = await asyncio.to_thread(
                 ask_ai, history, web_context
             )
+
+        answer, image_query = split_image_request(answer)
+        print("IMAGE DECISION:", repr(image_query), flush=True)
+
+        if image_query and not image_bytes:
+            try:
+                image_url = await asyncio.to_thread(search_image, image_query)
+                if image_url:
+                    await message.reply_photo(bale.InputFile(image_url))
+                    print("RELATED IMAGE SENT", flush=True)
+            except Exception as e:
+                print("IMAGE SEARCH/SEND ERROR:", repr(e), flush=True)
 
         await memory.save_message(
             user_id, "assistant", answer
