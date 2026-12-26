@@ -117,61 +117,39 @@ def split_image_request(answer):
 
 
 def search_image(query):
-    import re
-    import time
-
     response = requests.get(
-        "https://api.openverse.org/v1/images/",
+        "https://commons.wikimedia.org/w/api.php",
         params={
-            "q": query,
-            "page_size": 10,
-            "license": "cc0,pdm"
+            "action": "query",
+            "generator": "search",
+            "gsrsearch": query,
+            "gsrnamespace": 6,
+            "gsrlimit": 10,
+            "prop": "imageinfo",
+            "iiprop": "url",
+            "format": "json"
         },
         headers={"User-Agent": "RohamAssistant/1.0"},
         timeout=20
     )
     response.raise_for_status()
 
-    words = set(re.findall(r"[a-z0-9]+", query.lower()))
-    stopwords = {
-        "the", "a", "an", "of", "for", "and", "with",
-        "photo", "image", "picture", "illustration"
-    }
-    words -= stopwords
-
-    ranked = []
-
-    for item in response.json().get("results", []):
-        title = str(item.get("title") or "").lower()
-        tags = item.get("tags") or []
-        tag_names = " ".join(
-            str(tag.get("name", "")) for tag in tags
-            if isinstance(tag, dict)
-        ).lower()
-
-        metadata = title + " " + tag_names
-        metadata_words = set(re.findall(r"[a-z0-9]+", metadata))
-        score = len(words & metadata_words)
-
-        url = item.get("url", "")
-        license_code = str(item.get("license", "")).lower()
-
-        if (
-            words
-            and score >= max(1, (len(words) + 1) // 2)
-            and isinstance(url, str)
-            and url.startswith("https://")
-            and license_code in ("cc0", "pdm")
-        ):
-            ranked.append((score, url, title))
-
-    ranked.sort(key=lambda x: x[0], reverse=True)
-
-    if not ranked:
+    pages = response.json().get("query", {}).get("pages", {})
+    if not pages:
         return None
 
-    print("IMAGE MATCH:", ranked[0][2], flush=True)
-    return ranked[0][1]
+    page = min(
+        pages.values(),
+        key=lambda item: item.get("index", 999)
+    )
+    info = page.get("imageinfo", [{}])[0]
+    url = info.get("url", "")
+
+    if not url.startswith("https://"):
+        return None
+
+    print("IMAGE MATCH:", page.get("title"), flush=True)
+    return url
 
 def ask_ai(history, web_context):
     import jdatetime
