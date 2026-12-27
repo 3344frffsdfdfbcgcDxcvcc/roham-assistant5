@@ -116,40 +116,116 @@ def split_image_request(answer):
 
 
 
+
 def search_image(query):
-    response = requests.get(
-        "https://commons.wikimedia.org/w/api.php",
-        params={
-            "action": "query",
-            "generator": "search",
-            "gsrsearch": query,
-            "gsrnamespace": 6,
-            "gsrlimit": 10,
-            "prop": "imageinfo",
-            "iiprop": "url",
-            "format": "json"
-        },
-        headers={"User-Agent": "RohamAssistant/1.0"},
-        timeout=20
-    )
-    response.raise_for_status()
+    try:
+        response = requests.post(
+            "https://api.tavily.com/search",
+            headers={
+                "Authorization": f"Bearer {TAVILY_API_KEY}",
+                "Content-Type": "application/json"
+            },
+            json={
+                "query": query,
+                "search_depth": "basic",
+                "topic": "general",
+                "max_results": 5,
+                "include_answer": False,
+                "include_raw_content": False,
+                "include_images": True,
+                "include_image_descriptions": True
+            },
+            timeout=30
+        )
+        response.raise_for_status()
+        data = response.json()
 
-    pages = response.json().get("query", {}).get("pages", {})
-    if not pages:
-        return None
+        candidates = []
 
-    page = min(
-        pages.values(),
-        key=lambda item: item.get("index", 999)
-    )
-    info = page.get("imageinfo", [{}])[0]
-    url = info.get("url", "")
+        for item in data.get("images", []):
+            if isinstance(item, str):
+                url = item
+            elif isinstance(item, dict):
+                url = item.get("url", "")
+            else:
+                continue
 
-    if not url.startswith("https://"):
-        return None
+            if isinstance(url, str) and url.startswith("https://"):
+                candidates.append(url)
 
-    print("IMAGE MATCH:", page.get("title"), flush=True)
-    return url
+        for result in data.get("results", []):
+            for item in result.get("images", []):
+                if isinstance(item, str):
+                    url = item
+                elif isinstance(item, dict):
+                    url = item.get("url", "")
+                else:
+                    continue
+
+                if isinstance(url, str) and url.startswith("https://"):
+                    candidates.append(url)
+
+        for url in dict.fromkeys(candidates):
+            try:
+                check = requests.get(
+                    url,
+                    headers={"User-Agent": "Mozilla/5.0"},
+                    stream=True,
+                    timeout=15
+                )
+                content_type = check.headers.get("Content-Type", "")
+                status = check.status_code
+                check.close()
+
+                if status == 200 and content_type.startswith("image/"):
+                    print("VALID IMAGE:", url, flush=True)
+                    return url
+
+                print("SKIP IMAGE:", status, content_type, flush=True)
+
+            except Exception as e:
+                print("IMAGE CHECK ERROR:", repr(e), flush=True)
+
+    except Exception as e:
+        print("TAVILY IMAGE ERROR:", repr(e), flush=True)
+
+    print("TRYING WIKIMEDIA FALLBACK", flush=True)
+
+    try:
+        response = requests.get(
+            "https://commons.wikimedia.org/w/api.php",
+            params={
+                "action": "query",
+                "generator": "search",
+                "gsrsearch": query,
+                "gsrnamespace": 6,
+                "gsrlimit": 5,
+                "prop": "imageinfo",
+                "iiprop": "url",
+                "format": "json"
+            },
+            headers={"User-Agent": "RohamAssistant/1.0"},
+            timeout=20
+        )
+        response.raise_for_status()
+
+        pages = response.json().get("query", {}).get("pages", {})
+        if pages:
+            page = min(
+                pages.values(),
+                key=lambda item: item.get("index", 999)
+            )
+            url = page.get("imageinfo", [{}])[0].get("url", "")
+
+            if url.startswith("https://"):
+                print("WIKIMEDIA IMAGE MATCH:", page.get("title"), flush=True)
+                return url
+
+    except Exception as e:
+        print("WIKIMEDIA IMAGE ERROR:", repr(e), flush=True)
+
+    return None
+
 
 def ask_ai(history, web_context):
     import jdatetime
