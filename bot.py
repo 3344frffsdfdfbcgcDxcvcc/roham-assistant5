@@ -502,12 +502,20 @@ async def on_message(message):
 
         if image_query and not image_bytes:
             try:
+                print("IMAGE SEARCH START:", image_query, flush=True)
                 image_url = await asyncio.to_thread(search_image, image_query)
+                print("IMAGE SEARCH RESULT:", repr(image_url), flush=True)
+
                 if image_url:
+                    print("IMAGE SEND START", flush=True)
                     await message.reply_photo(bale.InputFile(image_url))
                     print("RELATED IMAGE SENT", flush=True)
+                else:
+                    print("IMAGE NOT FOUND", flush=True)
+
             except Exception as e:
                 print("IMAGE SEARCH/SEND ERROR:", repr(e), flush=True)
+                traceback.print_exc()
 
         await memory.save_message(
             user_id, "assistant", answer
