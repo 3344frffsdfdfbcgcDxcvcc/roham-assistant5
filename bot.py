@@ -600,7 +600,9 @@ async def on_message(message):
                 with open(image_path, "wb") as f:
                     f.write(image_data)
 
-                await message.reply_photo(bale.InputFile(image_path))
+                with open(image_path, "rb") as f:
+                photo_file = bale.InputFile(f.read(), file_name="roham_image.png")
+            await message.reply_photo(photo_file)
                 await memory.save_message(user_id, "user", question)
                 await memory.save_message(user_id, "assistant", "تصویر با موفقیت ساخته شد.")
                 print("IMAGE GENERATED AND SENT", flush=True)
