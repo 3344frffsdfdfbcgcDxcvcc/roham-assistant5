@@ -63,15 +63,25 @@ def generate_image(prompt):
             "Authorization": f"Bearer {token}",
             "Content-Type": "application/json"
         },
-        json={"prompt": prompt, "steps": 4},
+        json={
+            "prompt": str(prompt)[:2048],
+            "steps": 4
+        },
         timeout=180
     )
 
-    response.raise_for_status()
-    data = response.json()
+    try:
+        data = response.json()
+    except Exception:
+        raise Exception(
+            f"Cloudflare HTTP {response.status_code}: {response.text[:1000]}"
+        )
 
-    if not data.get("success"):
-        raise Exception(str(data.get("errors", "Image generation failed")))
+    if not response.ok or not data.get("success"):
+        raise Exception(
+            f"Cloudflare HTTP {response.status_code}: "
+            f"{str(data.get('errors', data))[:1000]}"
+        )
 
     return base64.b64decode(data["result"]["image"])
 
