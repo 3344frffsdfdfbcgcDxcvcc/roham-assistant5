@@ -118,6 +118,21 @@ def generate_image(prompt):
     return base64.b64decode(data["result"]["image"])
 
 
+def needs_web_search(question):
+    q = question.lower().strip()
+
+    keywords = (
+        "اخبار", "خبر امروز", "جدیدترین", "آخرین خبر",
+        "قیمت روز", "نرخ روز", "امروز چند", "الان چند",
+        "آب و هوا", "وضعیت هوا", "نتیجه بازی",
+        "بازی بعدی", "جدول لیگ", "نقل و انتقالات",
+        "جستجو کن", "جست‌وجو کن", "در اینترنت پیدا کن",
+        "تو اینترنت بگرد", "سرچ کن"
+    )
+
+    return any(word in q for word in keywords)
+
+
 def search_web(query):
     response = requests.post(
         "https://api.tavily.com/search",
@@ -426,10 +441,7 @@ def choose_ai(question):
         "دلار امروز", "یورو امروز", "قیمت طلا"
     ]
 
-    if any(word in q for word in current_keywords):
-        return "groq"
-
-    return "gemini"
+    return "groq"
 
 
 def ask_gemini(history, image_bytes=None, web_context=""):
@@ -687,7 +699,7 @@ async def on_message(message):
         print("SELECTED AI:", selected_ai, flush=True)
 
         web_context = ""
-        if not image_bytes:
+        if not image_bytes and needs_web_search(question):
             try:
                 web_context = await asyncio.to_thread(search_web, question)
                 print("WEB SEARCH SUCCESS", flush=True)
@@ -697,6 +709,8 @@ async def on_message(message):
                     "جست‌وجوی اینترنتی در دسترس نبود. "
                     "اطلاعات جدید یا تأییدنشده را قطعی بیان نکن."
                 )
+        else:
+            print("WEB SEARCH SKIPPED", flush=True)
 
         if selected_ai == "gemini":
             try:
