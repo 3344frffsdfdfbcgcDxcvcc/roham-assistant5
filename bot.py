@@ -45,6 +45,38 @@ async def make_voice(text, output_path):
 
 
 
+def translate_image_prompt(prompt):
+    response = requests.post(
+        "https://api.groq.com/openai/v1/chat/completions",
+        headers={
+            "Authorization": f"Bearer {GROQ_API_KEY}",
+            "Content-Type": "application/json"
+        },
+        json={
+            "model": MODEL,
+            "messages": [
+                {
+                    "role": "system",
+                    "content": (
+                        "Translate the user's image-generation request into "
+                        "clear, detailed English. Preserve every visual detail. "
+                        "Return only the English prompt, with no explanation."
+                    )
+                },
+                {"role": "user", "content": str(prompt)}
+            ],
+            "max_completion_tokens": 500,
+            "reasoning_effort": "low"
+        },
+        timeout=60
+    )
+    response.raise_for_status()
+    result = response.json()["choices"][0]["message"]["content"]
+    if not result:
+        raise ValueError("Empty image translation")
+    return result.strip()
+
+
 def generate_image(prompt):
     token = os.getenv("CF_API_TOKEN")
     account_id = os.getenv("CF_ACCOUNT_ID")
@@ -595,7 +627,9 @@ async def on_message(message):
             image_path = f"/tmp/roham_image_{uuid.uuid4().hex}.png"
 
             try:
-                image_data = await asyncio.to_thread(generate_image, image_prompt)
+                english_prompt = await asyncio.to_thread(translate_image_prompt, image_prompt)
+                print("IMAGE PROMPT TRANSLATED:", english_prompt, flush=True)
+                image_data = await asyncio.to_thread(generate_image, english_prompt)
 
                 with open(image_path, "wb") as f:
                     f.write(image_data)
