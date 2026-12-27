@@ -598,6 +598,27 @@ async def on_message(message):
     if not question:
         return
 
+    if question == "/start":
+        keyboard = bale.InlineKeyboardMarkup()
+        keyboard.add(
+            bale.InlineKeyboardButton("🧠 گفت‌وگوی هوشمند", callback_data="menu:chat"),
+            bale.InlineKeyboardButton("🎨 ساخت تصویر", callback_data="menu:image")
+        )
+        keyboard.add(
+            bale.InlineKeyboardButton("🔎 جست‌وجوی وب", callback_data="menu:web"),
+            bale.InlineKeyboardButton("📚 دستیار درسی", callback_data="menu:study")
+        )
+        keyboard.add(
+            bale.InlineKeyboardButton("🌐 ترجمه", callback_data="menu:translate"),
+            bale.InlineKeyboardButton("ℹ️ راهنما", callback_data="menu:help")
+        )
+        await message.reply(
+            "سلام! 👋\\nمن Roham Assistant هستم.\\n\\n"
+            "یک قابلیت را انتخاب کن یا همین‌جا پیام بده.",
+            components=keyboard
+        )
+        return
+
     user_id = str(message.author.id)
 
     try:
