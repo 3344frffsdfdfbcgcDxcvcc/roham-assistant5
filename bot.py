@@ -44,6 +44,38 @@ async def make_voice(text, output_path):
     await communicate.save(output_path)
 
 
+
+def generate_image(prompt):
+    token = os.getenv("CF_API_TOKEN")
+    account_id = os.getenv("CF_ACCOUNT_ID")
+
+    if not token or not account_id:
+        raise Exception("Cloudflare credentials are missing")
+
+    url = (
+        f"https://api.cloudflare.com/client/v4/accounts/"
+        f"{account_id}/ai/run/@cf/black-forest-labs/flux-1-schnell"
+    )
+
+    response = requests.post(
+        url,
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Content-Type": "application/json"
+        },
+        json={"prompt": prompt, "steps": 4},
+        timeout=180
+    )
+
+    response.raise_for_status()
+    data = response.json()
+
+    if not data.get("success"):
+        raise Exception(str(data.get("errors", "Image generation failed")))
+
+    return base64.b64decode(data["result"]["image"])
+
+
 def search_web(query):
     response = requests.post(
         "https://api.tavily.com/search",
@@ -530,6 +562,47 @@ async def on_message(message):
         if question == "/clear":
             await memory.clear_history(user_id)
             await message.reply("حافظه خصوصی تو پاک شد.")
+            return
+
+        import re
+        image_commands = (
+            "عکس بساز", "تصویر بساز", "پوستر بساز",
+            "عکس تولید کن", "تصویر تولید کن",
+            "تصویرسازی کن", "generate image"
+        )
+
+        if not image_bytes and any(x in question.lower() for x in image_commands):
+            image_prompt = question
+            for phrase in image_commands:
+                image_prompt = re.sub(re.escape(phrase), "", image_prompt, flags=re.IGNORECASE)
+            image_prompt = image_prompt.strip(" :،؛")
+
+            if not image_prompt:
+                await message.reply("توضیح بده چه تصویری بسازم.")
+                return
+
+            await message.reply("🎨 دارم تصویرت رو می‌سازم...")
+            image_path = f"/tmp/roham_image_{uuid.uuid4().hex}.png"
+
+            try:
+                image_data = await asyncio.to_thread(generate_image, image_prompt)
+
+                with open(image_path, "wb") as f:
+                    f.write(image_data)
+
+                await message.reply_photo(bale.InputFile(image_path))
+                await memory.save_message(user_id, "user", question)
+                await memory.save_message(user_id, "assistant", "تصویر با موفقیت ساخته شد.")
+                print("IMAGE GENERATED AND SENT", flush=True)
+
+            except Exception as e:
+                print("IMAGE GENERATION ERROR:", repr(e), flush=True)
+                await message.reply("ساخت تصویر ناموفق بود. خطا در گزارش سرور ثبت شد.")
+
+            finally:
+                if os.path.exists(image_path):
+                    os.remove(image_path)
+
             return
 
         await memory.save_message(
