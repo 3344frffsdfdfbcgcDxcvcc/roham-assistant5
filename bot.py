@@ -630,6 +630,8 @@ async def on_message(message):
                 english_prompt = await asyncio.to_thread(translate_image_prompt, image_prompt)
                 print("IMAGE PROMPT TRANSLATED:", english_prompt, flush=True)
                 image_data = await asyncio.to_thread(generate_image, english_prompt)
+                print("CLOUDFLARE GENERATED IMAGE BYTES:", len(image_data), flush=True)
+                print("IMAGE SOURCE: CLOUDFLARE FLUX", flush=True)
 
                 with open(image_path, "wb") as f:
                     f.write(image_data)
