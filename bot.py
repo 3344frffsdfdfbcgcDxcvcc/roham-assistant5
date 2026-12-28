@@ -848,13 +848,36 @@ async def on_message(message):
 
 @bot.event
 async def on_callback(query):
-    if not query.data or not query.data.startswith("voice:"):
+    if not query.data or not query.message:
+        return
+
+    chat_id = query.message.chat_id
+    user_id = str(query.from_user.id)
+
+    if query.data.startswith("menu:"):
+        action = query.data.split(":", 1)[1]
+
+        menu_messages = {
+            "chat": "🧠 حالت گفت‌وگوی هوشمند فعاله.\nهر سؤالی داری همین‌جا بنویس.",
+            "image": "🎨 برای ساخت تصویر، بنویس:\nعکس بساز: و بعد توضیح تصویرت رو اضافه کن.",
+            "web": "🔎 برای جست‌وجوی وب، درخواستت رو با «سرچ کن» یا «در اینترنت پیدا کن» شروع کن.",
+            "study": "📚 حالت دستیار درسی فعاله.\nسؤال درسی یا مسئله‌ات رو بفرست تا کمکت کنم.",
+            "translate": "🌐 متن موردنظرت رو بفرست و بنویس به چه زبانی ترجمه بشه.",
+            "help": "ℹ️ راهنمای Roham Assistant\n\n🧠 گفت‌وگوی هوشمند\n🎨 ساخت تصویر و پوستر\n🔎 جست‌وجوی وب\n📚 کمک درسی\n🌐 ترجمه و ویرایش متن\n🎙️ پاسخ صوتی\n📄 خواندن فایل PDF"
+        }
+
+        response = menu_messages.get(action)
+        if response:
+            await bot.send_message(chat_id, response)
+        return
+
+    if not query.data.startswith("voice:"):
         return
 
     token = query.data.split(":", 1)[1]
     saved = VOICE_RESPONSES.get(token)
 
-    if not saved or str(query.from_user.id) != saved[0]:
+    if not saved or user_id != saved[0]:
         return
 
     answer = saved[1]
@@ -866,9 +889,15 @@ async def on_callback(query):
             timeout=90
         )
 
+        with open(path, "rb") as f:
+            audio_file = bale.InputFile(
+                f.read(),
+                file_name="Roham-Assistant.mp3"
+            )
+
         await bot.send_audio(
-            query.message.chat.id,
-            bale.InputFile(open(path, "rb").read(), file_name="Roham-Assistant.mp3"),
+            chat_id,
+            audio_file,
             caption="پاسخ صوتی با صدای مردانه"
         )
 
@@ -876,16 +905,14 @@ async def on_callback(query):
 
     except Exception as e:
         print("VOICE ERROR:", repr(e), flush=True)
-
-        if query.message:
-            await query.message.reply(
-                "ساخت یا ارسال صدا ناموفق بود. دوباره امتحان کن."
-            )
+        await bot.send_message(
+            chat_id,
+            "ساخت یا ارسال صدا ناموفق بود. دوباره امتحان کن."
+        )
 
     finally:
         if os.path.exists(path):
             os.remove(path)
-
 
 async def main():
     await memory.init_db()
