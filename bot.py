@@ -665,18 +665,16 @@ async def on_message(message):
 
     if question.split()[0].split("@")[0] == "/start":
         keyboard = bale.InlineKeyboardMarkup()
-        keyboard.add(
-            bale.InlineKeyboardButton("🧠 گفت‌وگوی هوشمند", callback_data="menu:chat"),
-            bale.InlineKeyboardButton("🎨 ساخت تصویر", callback_data="menu:image")
-        )
-        keyboard.add(
-            bale.InlineKeyboardButton("🔎 جست‌وجوی وب", callback_data="menu:web"),
-            bale.InlineKeyboardButton("📚 دستیار درسی", callback_data="menu:study")
-        )
-        keyboard.add(
-            bale.InlineKeyboardButton("🌐 ترجمه", callback_data="menu:translate"),
-            bale.InlineKeyboardButton("ℹ️ راهنما", callback_data="menu:help")
-        )
+
+        keyboard.add(bale.InlineKeyboardButton("🧠 گفت‌وگوی هوشمند", callback_data="menu:chat"), row=1)
+        keyboard.add(bale.InlineKeyboardButton("🎨 ساخت تصویر", callback_data="menu:image"), row=1)
+
+        keyboard.add(bale.InlineKeyboardButton("🔎 جست‌وجوی وب", callback_data="menu:web"), row=2)
+        keyboard.add(bale.InlineKeyboardButton("📚 دستیار درسی", callback_data="menu:study"), row=2)
+
+        keyboard.add(bale.InlineKeyboardButton("🌐 ترجمه", callback_data="menu:translate"), row=3)
+        keyboard.add(bale.InlineKeyboardButton("ℹ️ راهنما", callback_data="menu:help"), row=3)
+
         await message.reply(
             "سلام! 👋\\nمن Roham Assistant هستم.\\n\\n"
             "یک قابلیت را انتخاب کن یا همین‌جا پیام بده.",
