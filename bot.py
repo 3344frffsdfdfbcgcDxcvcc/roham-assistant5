@@ -663,7 +663,7 @@ async def on_message(message):
     if not question:
         return
 
-    if question == "/start":
+    if question.split()[0].split("@")[0] == "/start":
         keyboard = bale.InlineKeyboardMarkup()
         keyboard.add(
             bale.InlineKeyboardButton("🧠 گفت‌وگوی هوشمند", callback_data="menu:chat"),
