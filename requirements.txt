@@ -6,3 +6,4 @@ beautifulsoup4
 fastapi
 uvicorn
 jdatetime
+pypdf==7.4.2

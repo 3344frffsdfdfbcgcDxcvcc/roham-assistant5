@@ -9,6 +9,8 @@ import os
 import uuid
 import memory
 from datetime import datetime
+import io
+from pypdf import PdfReader
 
 if all(os.getenv(k) for k in (
     "BALE_TOKEN", "GROQ_API_KEY",
@@ -28,10 +30,31 @@ else:
     TAVILY_API_KEY = lines[2].strip()
     GEMINI_API_KEY = lines[3].strip()
 
+
+
+def extract_pdf_text(pdf_bytes):
+    reader = PdfReader(io.BytesIO(pdf_bytes))
+    if reader.is_encrypted:
+        raise ValueError("PDF_ENCRYPTED")
+
+    pages = []
+    for page in reader.pages[:30]:
+        text = page.extract_text() or ""
+        if text.strip():
+            pages.append(text)
+
+    result = "\n\n".join(pages).strip()
+    if not result:
+        raise ValueError("PDF_NO_TEXT")
+
+    return result[:18000]
+
+
 MODEL = "openai/gpt-oss-20b"
 
 bot = bale.Bot(token=BALE_TOKEN)
 VOICE_RESPONSES = {}
+PDF_CONTEXT = {}
 
 
 async def make_voice(text, output_path):
@@ -588,6 +611,7 @@ async def on_message(message):
     question = (message.content or "").strip()
     photos = getattr(message, "photos", None) or []
     audio = getattr(message, "audio", None)
+    document = getattr(message, "document", None)
     image_bytes = None
 
     if photos:
@@ -603,6 +627,35 @@ async def on_message(message):
             audio.mime_type or "audio/ogg"
         )
         question = (question + "\n" + transcript).strip()
+
+    if document:
+        file_name = (document.file_name or "").lower()
+        mime_type = (document.mime_type or "").lower()
+
+        if not file_name.endswith(".pdf") and mime_type != "application/pdf":
+            await message.reply("فعلاً فقط فایل PDF پشتیبانی می‌شود.")
+            return
+
+        if document.file_size and document.file_size > 10 * 1024 * 1024:
+            await message.reply("حجم PDF نباید بیشتر از ۱۰ مگابایت باشد.")
+            return
+
+        try:
+            pdf_bytes = await document.get()
+            pdf_text = await asyncio.to_thread(extract_pdf_text, pdf_bytes)
+            PDF_CONTEXT[str(message.author.id)] = pdf_text
+
+            if not question:
+                question = "این فایل PDF را بررسی کن و خلاصه‌ای از محتوای آن بنویس."
+        except Exception as e:
+            print("PDF ERROR:", repr(e), flush=True)
+            if "PDF_ENCRYPTED" in str(e):
+                await message.reply("این PDF رمزگذاری شده است و نمی‌توانم آن را بخوانم.")
+            elif "PDF_NO_TEXT" in str(e):
+                await message.reply("متنی از این PDF استخراج نشد. شاید فایل اسکن‌شده باشد.")
+            else:
+                await message.reply("خواندن PDF ناموفق بود. لطفاً فایل دیگری امتحان کن.")
+            return
 
     if not question and image_bytes:
         question = "این تصویر را بررسی کن و توضیح بده."
@@ -694,6 +747,13 @@ async def on_message(message):
         history = await memory.get_history(
             user_id, limit=12
         )
+
+        if user_id in PDF_CONTEXT:
+            history.append({
+                "role": "system",
+                "content": "متن فایل PDF ارسال‌شده توسط کاربر برای پاسخ به سؤال‌های مرتبط:\n"
+                + PDF_CONTEXT[user_id]
+            })
 
         selected_ai = "gemini" if image_bytes else choose_ai(question)
         print("SELECTED AI:", selected_ai, flush=True)
